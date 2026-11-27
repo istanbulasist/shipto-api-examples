@@ -28,10 +28,10 @@ The response is a list of offers sorted by price. `price_cents` is what the cust
 
 ## Examples
 
-- [examples/rates.sh](examples/rates.sh): curl
-- [examples/rates.py](examples/rates.py): Python (standard library only)
-- [examples/rates.php](examples/rates.php): PHP 7+/8 (cURL)
-- [examples/rates.js](examples/rates.js): Node.js 18+
+- [rates.sh](rates.sh): curl
+- [rates.py](rates.py): Python (standard library only)
+- [rates.php](rates.php): PHP 7+/8 (cURL)
+- [rates.js](rates.js): Node.js 18+
 
 Errors: `{"error": {"code": "...", "message": "..."}}`. Include the `X-Request-Id` response header when you contact support.
 
