@@ -1,0 +1,171 @@
+openapi: 3.0.3
+info:
+  title: shipto API
+  version: v1
+  description: |
+    Публичный API shipto. Источник правды по форматам: этот файл (по нему же строится консоль API в кабинете).
+
+    **Аутентификация.** Заголовок `Authorization: Bearer <ключ>`. Ключ `sk_test_...` работает только в песочнице
+    (тестовые поставщики, баланс не списывается), `sk_live_...` только в боевом режиме. Ключ создаётся в кабинете и
+    показывается один раз; к нему можно привязать права и список разрешённых IP.
+
+    **Формат ответов.** Успех: `{"data": ..., "meta": {...}}`. Ошибка: `{"error": {"code": "...", "message": "...", "details": {...}}}`.
+    Поле `code` стабильно и предназначено для программ, `message` для людей. HTTP-статус всегда отражает результат.
+    В каждом ответе есть заголовки `X-Request-Id` (сообщайте его в поддержку) и, для запросов с ключом, `X-RateLimit-Limit` / `X-RateLimit-Remaining`.
+
+    **Версии и устаревание.** Версия в адресе (`/api/v1`). Внутри версии мы только добавляем поля и методы, поведение существующих не меняем.
+    Несовместимые изменения выходят в новой версии. Устаревшая версия получает заголовки `Deprecation` и `Sunset` (дата отключения)
+    не меньше чем за 6 месяцев; после даты отключения версия и её код удаляются полностью, старого кода мы не держим.
+servers:
+  - url: https://shipto.world/api/v1
+security:
+  - bearerAuth: []
+paths:
+  /ping:
+    get:
+      summary: Проверка доступности
+      security: []
+      responses:
+        '200':
+          description: Сервис работает
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ping' }
+  /balance:
+    get:
+      summary: Баланс
+      description: Нужно право `balance:read`.
+      responses:
+        '200':
+          description: Текущий баланс
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BalanceResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /rates:
+    post:
+      summary: Тарифы
+      description: |
+        Нужно право `rates:read`. Возвращает предложения для маршрута и посылки, отсортированные по цене.
+        Цена `price_cents` это то, что заплатит клиент. Для создания лейбла передаётся `rate_id` (действует 15 минут,
+        привязан к цене и сервису, подделать нельзя).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RatesRequest' }
+      responses:
+        '200':
+          description: Список тарифов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RatesResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: Ошибка в полях запроса (`error.details` содержит поле и причину)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Unauthorized:
+      description: Нет или неверный ключ (`unauthenticated`, `invalid_key`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Нет права у ключа (`insufficient_scope`) или IP не разрешён (`ip_not_allowed`)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Превышен лимит запросов ключа (`rate_limited`), заголовок `Retry-After` в секундах
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: validation_failed }
+            message: { type: string }
+            details: { type: object, additionalProperties: { type: string } }
+    Ping:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            status: { type: string, example: ok }
+            version: { type: string, example: v1 }
+    BalanceResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            currency: { type: string, example: USD }
+            balance_cents: { type: integer, example: 124860 }
+            balance: { type: string, example: '1248.60' }
+    Address:
+      type: object
+      required: [country, postal_code]
+      properties:
+        country: { type: string, description: 'ISO 3166-1 alpha-2', example: DE }
+        postal_code: { type: string, example: '10117' }
+        city: { type: string }
+        line1: { type: string }
+        state: { type: string }
+    Parcel:
+      type: object
+      required: [weight_g, length_mm, width_mm, height_mm]
+      properties:
+        weight_g: { type: integer, minimum: 1, description: Вес в граммах, example: 2400 }
+        length_mm: { type: integer, minimum: 1, example: 300 }
+        width_mm: { type: integer, minimum: 1, example: 200 }
+        height_mm: { type: integer, minimum: 1, example: 150 }
+    RatesRequest:
+      type: object
+      required: [from, to, parcel]
+      properties:
+        from: { $ref: '#/components/schemas/Address' }
+        to: { $ref: '#/components/schemas/Address' }
+        parcel: { $ref: '#/components/schemas/Parcel' }
+        declared_value_cents: { type: integer, minimum: 0 }
+    Rate:
+      type: object
+      properties:
+        rate_id: { type: string, description: Непрозрачный идентификатор тарифа, действует 15 минут }
+        carrier: { type: string, example: UPS }
+        service: { type: string, example: Express Saver }
+        price_cents: { type: integer, example: 4120 }
+        price: { type: string, example: '41.20' }
+        currency: { type: string, example: USD }
+        eta_days_min: { type: integer, nullable: true }
+        eta_days_max: { type: integer, nullable: true }
+        pickup_supported: { type: boolean }
+        chargeable_weight_g: { type: integer, description: Вес, по которому считается тариф (больший из фактического и объёмного) }
+    RatesResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Rate' }
+        meta:
+          type: object
+          properties:
+            count: { type: integer }
+            partial: { type: boolean, description: true, если часть поставщиков не ответила }
